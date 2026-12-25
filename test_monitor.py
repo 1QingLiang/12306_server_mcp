@@ -256,6 +256,24 @@ class Monitor(unittest.TestCase):
         self.assertEqual(state["order_result"]["state"], "blocked")
         self.assertIn("候补", state["order_result"]["message"])
 
+    def test_fallback_notifies_waitlist(self):
+        task = s.create_task(*self.args, auto_order=True, fallback=True)
+        calls = []
+
+        def fake_tip(*a, **k):
+            calls.append(k)
+            return {"dingtalk": "sent"}
+
+        with (
+            patch.object(s.rail, "search", lambda *a, **k: {"trains": []}),
+            patch.object(s, "waitlist_tip", fake_tip),
+        ):
+            self.assertTrue(s.run_due())
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["seat"], "二等座")
+        self.assertEqual(calls[0]["date"], "2026-12-25")
+        self.assertEqual(s.get_task(task["id"])["status"], "需处理订单")
+
     def test_fire_at_waits_then_starts(self):
         task = s.create_task(*self.args, fire_at="2026-12-24 11:00")
         self.assertEqual(task["status"], "等待开枪")

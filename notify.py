@@ -124,20 +124,9 @@ def post(url, body):
         return json.loads(resp.read(32768))
 
 
-def confirmed_order(
-    db, file, *, order_id, status, train, date, origin, destination, seat
-):
-    """Only call after the order adapter verifies allocation and payment state."""
-    titles = {
-        "reserved_unpaid": "已抢到，待支付。请尽快到铁路12306核实并支付。",
-        "issued": "已出票，请到铁路12306核实行程。",
-    }
-    if status not in titles or not order_id or not order_id.strip():
-        return {}
-    text = (
-        f"火车票助手｜{titles[status]}\n{date} {train} {origin} → {destination} {seat}"
-    )
-    key = hashlib.sha256(order_id.encode()).hexdigest()
+def _deliver(db, file, ref, text):
+    """向所有已配置渠道发一条文本；同一 ref 在同一渠道只发一次。"""
+    key = hashlib.sha256(ref.encode()).hexdigest()
     result = {}
     for name, info in read_channels(file).items():
         if not info:
@@ -180,3 +169,28 @@ def confirmed_order(
                 )
             result[name] = state
     return result
+
+
+def confirmed_order(
+    db, file, *, order_id, status, train, date, origin, destination, seat
+):
+    """下单成功后推送（status: reserved_unpaid / issued）。"""
+    titles = {
+        "reserved_unpaid": "已抢到，待支付。请尽快到铁路12306核实并支付。",
+        "issued": "已出票，请到铁路12306核实行程。",
+    }
+    if status not in titles or not order_id or not order_id.strip():
+        return {}
+    text = (
+        f"火车票助手｜{titles[status]}\n{date} {train} {origin} → {destination} {seat}"
+    )
+    return _deliver(db, file, order_id, text)
+
+
+def waitlist_tip(db, file, *, ref, train, date, origin, destination, seat):
+    """没抢到票（该车次已无可售席别）时提醒去 12306 提交候补订单并及时支付。"""
+    text = (
+        "火车票助手｜未抢到票：该车次已无可售席别，请到铁路12306提交候补订单并及时支付。"
+        f"\n{date} {train} {origin} → {destination} {seat}"
+    )
+    return _deliver(db, file, ref, text)

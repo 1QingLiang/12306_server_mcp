@@ -61,6 +61,28 @@ class Alerts(unittest.TestCase):
         self.assertEqual(msg["msg_type"], "text")
 
     @patch("notify.post")
+    def test_waitlist_tip(self, post):
+        post.side_effect = [{"errcode": 0}, {"code": 0}]
+        got = notify.waitlist_tip(
+            self.db, self.file, ref="waitlist:1:2026-12-25:二等座",
+            train="G123", date="2026-12-25", origin="北京南",
+            destination="上海虹桥", seat="二等座",
+        )
+        self.assertEqual(got, {"dingtalk": "sent", "feishu": "sent"})
+        url, msg = post.call_args_list[0].args
+        text = msg["text"]["content"]
+        self.assertIn("候补", text)
+        self.assertIn("支付", text)
+        self.assertIn("G123", text)
+        same = notify.waitlist_tip(
+            self.db, self.file, ref="waitlist:1:2026-12-25:二等座",
+            train="G123", date="2026-12-25", origin="北京南",
+            destination="上海虹桥", seat="二等座",
+        )
+        self.assertEqual(same, {"dingtalk": "sent", "feishu": "sent"})
+        self.assertEqual(post.call_count, 2)
+
+    @patch("notify.post")
     def test_partial_failure(self, post):
         post.side_effect = [TimeoutError(), {"code": 123}]
         self.assertEqual(self.send(), {"dingtalk": "unknown", "feishu": "rejected"})

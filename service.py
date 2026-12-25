@@ -18,7 +18,14 @@ from starlette.responses import HTMLResponse, JSONResponse
 from webui import PAGE
 
 import account
-from notify import channel_status, confirmed_order, read_channels, save_channels, test_channel
+from notify import (
+    channel_status,
+    confirmed_order,
+    read_channels,
+    save_channels,
+    test_channel,
+    waitlist_tip,
+)
 from order import OrderError, OrderFlow, pending_orders as list_pending_orders
 from rail import QueryError, Rail, days_left, validate
 from details import SEATS
@@ -233,7 +240,8 @@ def auto_order(task, snapshot):
         if task.get("fallback"):
             return {
                 "state": "blocked",
-                "message": "所选席别及其他席别全部无票（已按兜底规则试过随机席别）；请到铁路12306 手动添加候补",
+                "reason": "no_tickets",
+                "message": "所选席别及其他席别全部无票（已按兜底规则试过随机席别）；请到铁路12306 马上提交候补订单并及时支付",
                 "at": now(),
             }
         return None
@@ -362,14 +370,33 @@ def run_due():
                         task["id"],
                     ),
                 )
+    hook_file = os.getenv("HOOK_FILE", str(Path(db).with_name("hooks.json")))
     if order_result and order_result.get("state") == "ordered":
         try:
             confirmed_order(
                 db,
-                os.getenv("HOOK_FILE", str(Path(db).with_name("hooks.json"))),
+                hook_file,
                 order_id=str(order_result.get("order_id") or ""),
                 status="reserved_unpaid",
                 train=order_result.get("train", ""),
+                date=task["date"],
+                origin=task["origin"],
+                destination=task["destination"],
+                seat=order_result.get("seat") or task["seat"],
+            )
+        except Exception:  # noqa: BLE001
+            pass
+    elif (
+        order_result
+        and order_result.get("state") == "blocked"
+        and order_result.get("reason") == "no_tickets"
+    ):
+        try:
+            waitlist_tip(
+                db,
+                hook_file,
+                ref="waitlist:%s:%s:%s" % (task["id"], task["date"], task["seat"]),
+                train=order_result.get("train") or task.get("train") or "",
                 date=task["date"],
                 origin=task["origin"],
                 destination=task["destination"],
