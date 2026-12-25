@@ -1,0 +1,11 @@
+services:
+  railway:
+    build: .
+    restart: unless-stopped
+    environment:
+      DB_PATH: /data/tasks.db
+    volumes:
+      - tasks:/data
+    ports: ["8000:8000"]
+volumes:
+  tasks:
